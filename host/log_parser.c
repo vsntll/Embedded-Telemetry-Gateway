@@ -45,12 +45,6 @@ typedef enum {
     STATE_EOF
 } parser_state_t;
 
-static uint8_t calc_checksum(const packet_t *pkt) {
-    uint8_t sum = pkt->type + pkt->len;
-    for (uint8_t i = 0; i < pkt->len; i++) sum += pkt->payload[i];
-    return sum;
-}
-
 static const char *type_name(uint8_t type) {
     switch (type) {
         case MSG_TYPE_PING:     return "PING";

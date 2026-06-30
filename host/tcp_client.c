@@ -81,7 +81,7 @@ int main(int argc, char *argv[]) {
 
     connect_socket = socket(result->ai_family, result->ai_socktype, result->ai_protocol);
     if (connect_socket == INVALID_SOCKET) {
-        printf("socket() failed: %ld\n", WSAGetLastError());
+        printf("socket() failed: %d\n", WSAGetLastError());
         freeaddrinfo(result);
         WSACleanup();
         return 1;

@@ -47,7 +47,7 @@ int main(void) {
 
     SOCKET listen_fd = socket(result->ai_family, result->ai_socktype, result->ai_protocol);
     if (listen_fd == INVALID_SOCKET) {
-        printf("Error at socket(): %ld\n", WSAGetLastError());
+        printf("Error at socket(): %d\n", WSAGetLastError());
         freeaddrinfo(result);
         WSACleanup();
         return 1;
@@ -87,7 +87,7 @@ int main(void) {
     while (renode_fd == INVALID_SOCKET) {
         renode_fd = socket(renode_info->ai_family, renode_info->ai_socktype, renode_info->ai_protocol);
         if (renode_fd == INVALID_SOCKET) {
-            printf("Socket creation failed: %ld\n", WSAGetLastError());
+            printf("Socket creation failed: %d\n", WSAGetLastError());
             break;
         }
 
