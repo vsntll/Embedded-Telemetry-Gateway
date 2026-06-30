@@ -1,0 +1,46 @@
+// Virtual Embedded Gateway — Renode platform description
+// Modelled after an STM32F4-class Cortex-M4 microcontroller.
+//
+// Memory map:
+//   0x08000000  Flash (2 MB)
+//   0x20000000  SRAM  (256 KB)
+//   0x40004400  USART2 (telemetry, TCP-exposed on port 12345)
+//   0x40011000  USART1 (shell / diagnostics)
+//   0x40013000  SPI1   (reads SPI flash)
+//   0xE000E000  NVIC + SysTick (inside CortexM core)
+
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m4f"
+    nvic: nvic
+
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    priorityMask: 0xF0
+    systickFrequency: 72000000
+    IRQ -> cpu@0
+
+flash: Memory.MappedMemory @ sysbus 0x08000000
+    size: 0x00200000
+
+ram: Memory.MappedMemory @ sysbus 0x20000000
+    size: 0x00040000
+
+// USART1 — UART shell (interactive terminal / GDB console output)
+usart1: UART.STM32_UART @ sysbus 0x40011000
+    frequency: 72000000
+    IRQ -> nvic@37
+
+// USART2 — telemetry path forwarded to the host TCP bridge
+usart2: UART.STM32_UART @ sysbus 0x40004400
+    frequency: 72000000
+    IRQ -> nvic@38
+
+// SPI1 — connected to a simulated Micron MT25Q SPI NOR flash
+spi1: SPI.STM32SPI @ sysbus 0x40013000
+    IRQ -> nvic@35
+
+spiFlash: SPI.Micron_MT25Q @ spi1 0
+    underlyingMemory: flashStorage
+
+// Backing store for the SPI flash contents (16 MB)
+flashStorage: Memory.MappedMemory @ sysbus 0x60000000
+    size: 0x01000000
