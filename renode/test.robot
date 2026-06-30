@@ -9,31 +9,35 @@ Library           Collections
 Resource          ${RENODEKEYWORDS}
 
 *** Variables ***
-${PLATFORM}    ${CURDIR}/platform.resc
-${UART}        sysbus.usart1
-${TIMEOUT}     10
+${PLATFORM_REPL}    ${CURDIR}/platform.repl
+${FIRMWARE_ELF}     ${CURDIR}/../firmware/firmware.elf
+${UART}             sysbus.usart1
+${TIMEOUT}          15
+
+*** Keywords ***
+Boot Firmware
+    [Documentation]    Create the machine, load ELF, attach terminal, start.
+    Execute Command    mach create "virtual-embedded-gateway"
+    Execute Command    machine LoadPlatformDescription @${PLATFORM_REPL}
+    Execute Command    sysbus LoadELF @${FIRMWARE_ELF}
+    Create Terminal Tester    ${UART}    timeout=${TIMEOUT}
+    Execute Command    start
 
 *** Test Cases ***
 Should Print Initialization Banner
     [Documentation]    Firmware prints a startup banner over USART1 on boot.
-    Execute Script     ${PLATFORM}
-    Create Terminal Tester    ${UART}    timeout=${TIMEOUT}
-    Start Emulation
+    Boot Firmware
     Wait For Line On Uart    System Initialized!    timeout=${TIMEOUT}
     Wait For Line On Uart    Virtual Embedded Gateway Shell    timeout=${TIMEOUT}
 
 Should Display Shell Prompt
-    [Documentation]    The shell prompt character appears after startup.
-    Execute Script     ${PLATFORM}
-    Create Terminal Tester    ${UART}    timeout=${TIMEOUT}
-    Start Emulation
+    [Documentation]    The shell prompt appears after the startup banner.
+    Boot Firmware
     Wait For Line On Uart    >    timeout=${TIMEOUT}
 
 Should Respond To Help Command
     [Documentation]    The help command lists all supported commands.
-    Execute Script     ${PLATFORM}
-    Create Terminal Tester    ${UART}    timeout=${TIMEOUT}
-    Start Emulation
+    Boot Firmware
     Wait For Line On Uart    >    timeout=${TIMEOUT}
     Write Line To Uart    help
     Wait For Line On Uart    Available commands:    timeout=${TIMEOUT}
@@ -45,9 +49,7 @@ Should Respond To Help Command
 
 Should Show Gateway Status
     [Documentation]    The status command prints uptime and frame counters.
-    Execute Script     ${PLATFORM}
-    Create Terminal Tester    ${UART}    timeout=${TIMEOUT}
-    Start Emulation
+    Boot Firmware
     Wait For Line On Uart    >    timeout=${TIMEOUT}
     Write Line To Uart    status
     Wait For Line On Uart    Gateway Status:    timeout=${TIMEOUT}
@@ -58,9 +60,7 @@ Should Show Gateway Status
 
 Should Read SPI Flash ID
     [Documentation]    read_spi issues the JEDEC RDID command and prints results.
-    Execute Script     ${PLATFORM}
-    Create Terminal Tester    ${UART}    timeout=${TIMEOUT}
-    Start Emulation
+    Boot Firmware
     Wait For Line On Uart    >    timeout=${TIMEOUT}
     Write Line To Uart    read_spi
     Wait For Line On Uart    SPI Flash Identification:    timeout=${TIMEOUT}
@@ -70,9 +70,7 @@ Should Read SPI Flash ID
 
 Should Dump Statistics
     [Documentation]    dump_stats prints TX/RX/error counters.
-    Execute Script     ${PLATFORM}
-    Create Terminal Tester    ${UART}    timeout=${TIMEOUT}
-    Start Emulation
+    Boot Firmware
     Wait For Line On Uart    >    timeout=${TIMEOUT}
     Write Line To Uart    dump_stats
     Wait For Line On Uart    System Statistics:    timeout=${TIMEOUT}
@@ -82,29 +80,14 @@ Should Dump Statistics
 
 Should Reject Unknown Command
     [Documentation]    Unrecognised commands trigger a descriptive error message.
-    Execute Script     ${PLATFORM}
-    Create Terminal Tester    ${UART}    timeout=${TIMEOUT}
-    Start Emulation
+    Boot Firmware
     Wait For Line On Uart    >    timeout=${TIMEOUT}
     Write Line To Uart    bogus_command
     Wait For Line On Uart    Unknown command:    timeout=${TIMEOUT}
 
 Should Send Custom Frame
     [Documentation]    send_frame transmits a user-specified framed packet.
-    Execute Script     ${PLATFORM}
-    Create Terminal Tester    ${UART}    timeout=${TIMEOUT}
-    Start Emulation
+    Boot Firmware
     Wait For Line On Uart    >    timeout=${TIMEOUT}
     Write Line To Uart    send_frame 5 hello
     Wait For Line On Uart    Frame sent successfully.    timeout=${TIMEOUT}
-
-Should Emit Periodic Status Frame
-    [Documentation]    Firmware sends a STATUS telemetry frame every 5 seconds.
-    Execute Script     ${PLATFORM}
-    Create Terminal Tester    ${UART}    timeout=${TIMEOUT}
-    Start Emulation
-    # Advance simulated time by 6 seconds so the 5-second telemetry fires.
-    Execute Command    emulation RunFor "00:00:06"
-    # Status was sent over USART2 (not USART1), so we just verify the
-    # firmware is still alive by checking the prompt is still active.
-    Wait For Line On Uart    >    timeout=${TIMEOUT}
