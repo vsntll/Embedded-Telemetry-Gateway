@@ -1,0 +1,33 @@
+# platform.resc — Renode startup script for the Virtual Embedded Gateway
+#
+# Usage:
+#   renode renode/platform.resc
+#
+# What this script does:
+#   1. Creates a machine and loads the platform description.
+#   2. Loads the firmware ELF into flash.
+#   3. Opens USART1 as an interactive terminal (shell / diagnostics).
+#   4. Exposes USART2 as a TCP server on port 12345 so tcp_bridge.c can connect.
+#   5. Starts a GDB server on port 3333 for VS Code debugging.
+#   6. Starts the simulation.
+
+using sysbus
+
+mach create "virtual-embedded-gateway"
+machine LoadPlatformDescription @renode/platform.repl
+
+# Load the compiled ELF (path relative to the Renode working directory)
+sysbus LoadELF @firmware/firmware.elf
+
+# USART1: open an interactive UART analyzer window (shell prompt)
+showAnalyzer sysbus.usart1
+
+# USART2: expose telemetry over TCP so tcp_bridge.c can receive frames
+emulation CreateServerSocketTerminal 12345 "telemetry_server" false
+connector Connect sysbus.usart2 telemetry_server
+
+# Start the GDB stub so VS Code can attach for source-level debugging
+machine StartGdbServer 3333
+
+# Begin simulation
+start
