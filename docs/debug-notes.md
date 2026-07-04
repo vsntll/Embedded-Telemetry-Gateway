@@ -13,17 +13,29 @@
 
 ## Building
 
+See the README's "Starting it up, step by step" section for the exact,
+verified build commands, including two Windows/Git Bash gotchas that will
+otherwise cause confusing failures:
+
+- Use ucrt64's `mingw32-make.exe`, not MSYS2's own `/usr/bin/make` — the
+  latter mismanages the `TMP`/`TEMP` env vars it passes to child processes,
+  which makes `arm-none-eabi-gcc` fail with `Cannot create temporary file in
+  C:\WINDOWS\: Permission denied`.
+- Set `TMP`/`TEMP` explicitly in the same shell invocation as the build
+  command.
+
 ### Firmware
 
 ```bash
 cd firmware
-make
+mingw32-make.exe
 ```
 
 Produces `firmware/firmware.elf`.  To rebuild from scratch:
 
 ```bash
-make clean && make
+mingw32-make.exe clean
+mingw32-make.exe
 ```
 
 ### Host tools
@@ -113,6 +125,7 @@ Start Renode first, then:
 ## Running Automated Tests
 
 ```bash
+pip install -r renode/requirements.txt
 renode-test renode/test.robot
 ```
 
@@ -132,7 +145,7 @@ The test suite boots the firmware for each test case, sends commands to USART1, 
 
 **GDB says "Connection refused"** — Verify that `machine StartGdbServer 3333` ran in `platform.resc` and that the simulation has started (`start`).  Port 3333 must not be in use by another process.
 
-**Tests fail with "No line matched"** — Increase `${TIMEOUT}` in `test.robot` if the simulated clock is slow, or check that `platform.resc` uses the correct path to `firmware.elf`.
+**Tests fail with "No line matched"** — First check whether the failing wait is on the bare `>` shell prompt: the shell prints it as `"\r\n> "` with no trailing newline, so it must be matched with `Wait For Prompt On Uart`, not `Wait For Line On Uart` (which only resolves on complete, newline-terminated lines and will otherwise burn the full timeout on every run). If it's a different line that's not matching, increase `${TIMEOUT}` in `test.robot` in case the simulated clock is slow, or check that `platform.resc`/the test's `${PLATFORM_REPL}`/`${FIRMWARE_ELF}` variables point at the right files.
 
 ---
 

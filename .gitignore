@@ -1,1 +1,17 @@
 instructions.md
+
+# renode-test output
+renode/logs/
+renode/snapshots/
+renode/robot_output.xml
+renode/log.html
+renode/report.html
+logs/
+snapshots/
+robot_output.xml
+log.html
+report.html
+
+# stray file created by `2>nul` redirects under Git Bash/MSYS
+nul
+firmware/nul

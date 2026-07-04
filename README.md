@@ -1,18 +1,41 @@
 # Virtual Embedded Gateway
 
-A simulated embedded system: bare-metal ARM Cortex-M4 firmware running inside
-[Renode](https://renode.io/), plus host-side C tools that talk to it over TCP.
-See `docs/architecture.md` for the full system design and `docs/protocol.md`
-for the wire protocol and shell command reference.
+## What this is
+
+A simulated embedded gateway device: bare-metal C firmware for an ARM
+Cortex-M4, running entirely inside the [Renode](https://renode.io/)
+simulator — no physical microcontroller or dev board involved. The firmware
+boots, brings up a UART shell, talks to a simulated SPI NOR flash chip, and
+periodically reports telemetry over a second UART. Host-side C tools
+(`host/`) connect to that telemetry stream over TCP the same way you'd talk
+to a real device over a serial-to-Ethernet bridge.
+
+## Why it exists
+
+This project exists to actually *build* the protocols instead of just
+reading about them: a hand-rolled UART line shell, the JEDEC RDID SPI
+identification handshake, and a custom checksummed packet-framing protocol
+(`docs/protocol.md`) for telemetry over UART. Renode makes it possible to run
+and test all of that — real firmware, a real (simulated) memory-mapped
+peripheral map, real timing — without owning the hardware. `docs/protocol.md`
+documents the wire format in full detail; `docs/architecture.md` documents
+how the pieces fit together.
 
 ```
-Renode (firmware.elf)  --USART1-->  interactive shell (UART analyzer / GDB)
+Renode (firmware.elf)  --USART1-->  interactive shell (UART analyzer window)
                         --USART2-->  TCP :12345 --> tcp_bridge --> TCP :12346 --> tcp_client / log_parser
 ```
 
-These instructions have been verified end-to-end on Windows with Git Bash /
-MSYS2 (see `scripts/smoke-test.sh`, which automates and re-checks all of the
-steps below).
+- **USART1** is the human-facing shell — type commands, get text back. Only
+  reachable through the Renode UART analyzer window (see below); there's no
+  TCP path onto it.
+- **USART2** is machine-facing telemetry — framed binary packets, sent
+  automatically every 5 seconds and on demand. This is the one the host TCP
+  tools talk to.
+
+Every step below has been run end-to-end on this machine and works; see
+"What `scripts/smoke-test.sh` does" at the bottom for the automated version
+of the whole thing.
 
 ## Prerequisites
 
@@ -39,7 +62,9 @@ steps below).
   export TEMP="$TMP"
   ```
 
-## 1. Build the firmware
+## Starting it up, step by step
+
+### 1. Build the firmware
 
 ```bash
 export PATH="/c/msys64/ucrt64/bin:$PATH"
@@ -50,12 +75,13 @@ mingw32-make.exe clean
 mingw32-make.exe
 ```
 
-Produces `firmware/firmware.elf`. The linker prints several `_close`/`_fstat`/
-`_isatty`/`_kill`/`_lseek`/`_read`/`_write` "not implemented" warnings from
-`--specs=nosys.specs` — these are expected and harmless (there's no OS to
-back those syscalls in a bare-metal build).
+Produces `firmware/firmware.elf` — this is the binary Renode loads into
+simulated flash. The linker prints several `_close`/`_fstat`/`_isatty`/
+`_kill`/`_lseek`/`_read`/`_write` "not implemented" warnings from
+`--specs=nosys.specs` — expected and harmless, there's no OS underneath to
+back those syscalls in a bare-metal build.
 
-## 2. Build the host tools
+### 2. Build the host tools
 
 ```bash
 export PATH="/c/msys64/ucrt64/bin:$PATH"
@@ -65,17 +91,30 @@ gcc.exe -o tcp_client.exe tcp_client.c  -lws2_32 -Wall
 gcc.exe -o log_parser.exe log_parser.c  -Wall
 ```
 
-## 3. Run the firmware in Renode
+Three executables: `tcp_bridge.exe` (relays Renode's telemetry TCP server to
+a second port for clients), `tcp_client.exe` (a generic TCP send/receive
+tool), and `log_parser.exe` (decodes the framed packet protocol from a byte
+stream — see `docs/protocol.md`).
+
+### 3. Launch the simulator
 
 ```bash
 renode renode/platform.resc
 ```
 
-This creates the machine, loads `firmware/firmware.elf`, opens a USART1 UART
-analyzer window (the interactive shell), exposes USART2 telemetry on TCP port
-12345, and starts a GDB server on port 3333.
+This single script (see `renode/platform.resc`) does everything needed to
+bring the machine up:
 
-Expected USART1 startup output:
+1. Creates the machine and loads `renode/platform.repl` (the hardware
+   description — CPU, RAM/flash, UART1/UART2, SPI1 + simulated flash chip).
+2. Loads `firmware/firmware.elf` into simulated flash.
+3. Opens a **UART analyzer window** for USART1 — this is the actual GUI
+   window you interact with. It behaves like a serial terminal.
+4. Exposes USART2 as a TCP server on port `12345` for the telemetry path.
+5. Starts a GDB server on port `3333`.
+6. Starts the simulation running.
+
+A new window should appear titled after the USART1 analyzer, showing:
 
 ```
 System Initialized!
@@ -84,21 +123,34 @@ System Initialized!
 >
 ```
 
-Type shell commands directly into the USART1 analyzer window:
+That window is where you type. There is no other way to reach the shell —
+it isn't exposed over TCP, only USART2 (telemetry) is.
 
-```
-help
-status
-read_spi
-dump_stats
-send_frame 2 test
-```
+## Interacting with the shell
 
-See `docs/protocol.md` for what each command does and its expected output.
+Click into the UART analyzer window and type a command, then press Enter.
+The shell echoes what you type and prints a response, then a fresh `>`
+prompt (with no newline after it — that's intentional, so your next command
+types on the same line).
 
-## 4. Run the host TCP tools (optional)
+| Command | What it does | Example output |
+|---|---|---|
+| `help` | Lists all commands | `Available commands: help, status, read_spi, dump_stats, send_frame` |
+| `status` | Uptime + frame counters | `Gateway Status: Uptime: 12345 ms, Tx Frames: 3, Rx Frames: 0, Err Frames: 0` |
+| `read_spi` | Issues the JEDEC RDID command (`0x9F`) to the simulated SPI flash and prints the reply | `Manufacturer ID: 0x20, Memory Type: 0xBB, Capacity ID: 0x18` |
+| `dump_stats` | TX/RX/error counters only, no uptime | `System Statistics: Tx Frames: 3, Rx Frames: 0, Errors: 0` |
+| `send_frame <type> <data>` | Builds a framed packet (SOF/LEN/TYPE/PAYLOAD/CHECKSUM/EOF) with the given type byte and ASCII payload, and transmits it over USART2 | `send_frame 5 hello` → `Frame sent successfully.` |
+| anything else | Rejected | `Unknown command: '<word>'. Type 'help' for options.` |
 
-With Renode already running:
+Full byte-level detail on `send_frame`'s packet format, the checksum
+algorithm, and the SPI register sequence behind `read_spi` is in
+`docs/protocol.md`.
+
+## Watching the telemetry (optional, needs the host tools)
+
+The firmware sends a STATUS frame over USART2 automatically every 5 seconds,
+regardless of what you're doing in the shell — this is what the bridge/client
+tools below let you observe from outside Renode:
 
 ```bash
 # Terminal 1 — bridge (connects to Renode :12345, listens on :12346)
@@ -116,14 +168,14 @@ cd host
 ```
 
 The bridge retries its connection to Renode every 2 seconds, so start it
-before or after Renode — just wait for it to connect. Note that USART2 is
-telemetry-only (STATUS frames sent automatically every 5s, plus anything sent
-via `send_frame`); the interactive shell only exists on USART1, so shell
-commands can't be sent through the bridge.
+before or after Renode — just wait for it to connect. Remember: this path
+only carries USART2 telemetry, not the USART1 shell, so you can't send shell
+commands through it.
 
-## 5. GDB debugging (optional)
+## GDB debugging (optional)
 
-1. Start Renode as in step 3 (it starts a GDB stub on port 3333).
+1. Renode is already running a GDB stub on port 3333 (started automatically
+   by `platform.resc`).
 2. In VS Code, press **F5** and select **Debug Firmware (Renode GDB)**.
 
 Breakpoints, stepping, variable inspection, and memory/register views work
@@ -138,25 +190,40 @@ through the Cortex-M4 GDB stub. Useful one-liners:
 (gdb) print tx_frames
 ```
 
-## 6. Run automated tests
+## Running the automated tests
 
 ```bash
 pip install -r renode/requirements.txt
 renode-test renode/test.robot
 ```
 
-Boots the firmware for each test case, sends commands to USART1, and asserts
-expected output lines. All 8 cases pass in under 10 seconds on a normal
-machine.
+This boots the firmware fresh for each of 8 test cases, types commands into
+USART1 the same way you would by hand, and asserts the expected response —
+i.e. it's an automated version of the "Interacting with the shell" table
+above. All 8 cases pass in under 10 seconds.
 
-## Quick smoke test
+## What `scripts/smoke-test.sh` does
 
-`scripts/smoke-test.sh` runs steps 1, 2, and 6 back to back from a clean
-build, as a single command to sanity-check the whole toolchain:
+This script is the fully automated, from-scratch version of everything
+above except the interactive shell/GDB parts (those need a human or VS
+Code). Running `./scripts/smoke-test.sh` does, in order:
 
-```bash
-./scripts/smoke-test.sh
-```
+1. **Sets `TMP`/`TEMP`/`PATH`** the same way step 1 above does, so the
+   compiler doesn't hit the Windows temp-file permission error.
+2. **`cd firmware && mingw32-make.exe clean && mingw32-make.exe`** — full
+   clean rebuild of the firmware from source, proving the toolchain and
+   source are both in a working state (not relying on a stale
+   `firmware.elf` left over from a previous build).
+3. **`cd host` and compiles all three host tools** with the exact `gcc`
+   invocations from step 2 above.
+4. **Deletes any leftover `renode-test` output** (`logs/`, `snapshots/`,
+   `robot_output.xml`, `log.html`, `report.html`) so the next run's results
+   aren't confused with an old run's.
+5. **Runs `renode-test renode/test.robot`**, which boots the just-built
+   firmware and drives the shell through all 8 test cases.
+6. Exits non-zero (via `set -e`) the moment any step fails, so "the script
+   passed" means the firmware compiled clean, the host tools compiled clean,
+   and the shell behaves exactly as `docs/protocol.md` says it should.
 
 ## Troubleshooting
 
@@ -164,8 +231,9 @@ See `docs/debug-notes.md` for common issues (silent firmware, garbled UART,
 `read_spi` returning zeroes, bridge/GDB connection failures) and a Renode
 quick-reference (`pause`, `start`, `emulation RunFor`, `machine Reset`).
 
-Two additional issues fixed in this repo, worth knowing about if you ever
-touch `renode/platform.repl` or `renode/test.robot` again:
+Two additional issues were found and fixed in this repo while verifying the
+instructions above — worth knowing about if you ever touch
+`renode/platform.repl` or `renode/test.robot` again:
 
 - **`platform.repl` peripheral registration.** Depending on Renode version,
   `UART.STM32_UART` may require a ranged bus registration

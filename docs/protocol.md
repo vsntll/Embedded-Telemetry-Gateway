@@ -99,9 +99,9 @@ Flash returns: —  MFR   MEM   CAP
 | Byte | Field | Notes |
 |------|-------|-------|
 | 0 | Command (0x9F) | JEDEC standard RDID opcode |
-| 1 | Manufacturer ID | e.g. 0x20 = Micron |
-| 2 | Memory type | e.g. 0xBA |
-| 3 | Capacity | e.g. 0x21 = 256 Mbit |
+| 1 | Manufacturer ID | 0x20 = Micron, as returned by Renode's `SPI.Micron_MT25Q` model |
+| 2 | Memory type | 0xBB, as returned by the same model |
+| 3 | Capacity | 0x18, as returned by the same model |
 
 ---
 
@@ -132,8 +132,8 @@ Issues JEDEC RDID to SPI1 and displays the three-byte response.
 ```
 SPI Flash Identification:
   Manufacturer ID: 0x20
-  Memory Type:     0xBA
-  Capacity ID:     0x21
+  Memory Type:     0xBB
+  Capacity ID:     0x18
 ```
 
 ### `dump_stats`
