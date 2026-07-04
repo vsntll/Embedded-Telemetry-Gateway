@@ -1,4 +1,4 @@
-# Embedded Telemtry Gateway - (Renode/ARM Cortex-M4)
+# Embedded Telemetry Gateway - (Renode/ARM Cortex-M4)
 ## What this is
 
 A simulated embedded gateway device: bare-metal C firmware for an ARM
