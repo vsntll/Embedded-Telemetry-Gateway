@@ -25,12 +25,12 @@ ram: Memory.MappedMemory @ sysbus 0x20000000
     size: 0x00040000
 
 // USART1 — UART shell (interactive terminal / GDB console output)
-usart1: UART.STM32_UART @ sysbus 0x40011000
+usart1: UART.STM32_UART @ sysbus <0x40011000, +0x100>
     frequency: 72000000
     IRQ -> nvic@37
 
 // USART2 — telemetry path forwarded to the host TCP bridge
-usart2: UART.STM32_UART @ sysbus 0x40004400
+usart2: UART.STM32_UART @ sysbus <0x40004400, +0x100>
     frequency: 72000000
     IRQ -> nvic@38
 
@@ -38,7 +38,7 @@ usart2: UART.STM32_UART @ sysbus 0x40004400
 spi1: SPI.STM32SPI @ sysbus 0x40013000
     IRQ -> nvic@35
 
-spiFlash: SPI.Micron_MT25Q @ spi1 0
+spiFlash: SPI.Micron_MT25Q @ spi1
     underlyingMemory: flashStorage
 
 // Backing store for the SPI flash contents (16 MB)

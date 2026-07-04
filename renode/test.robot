@@ -33,12 +33,12 @@ Should Print Initialization Banner
 Should Display Shell Prompt
     [Documentation]    The shell prompt appears after the startup banner.
     Boot Firmware
-    Wait For Line On Uart    >    timeout=${TIMEOUT}
+    Wait For Prompt On Uart    >    timeout=${TIMEOUT}
 
 Should Respond To Help Command
     [Documentation]    The help command lists all supported commands.
     Boot Firmware
-    Wait For Line On Uart    >    timeout=${TIMEOUT}
+    Wait For Prompt On Uart    >    timeout=${TIMEOUT}
     Write Line To Uart    help
     Wait For Line On Uart    Available commands:    timeout=${TIMEOUT}
     Wait For Line On Uart    help    timeout=${TIMEOUT}
@@ -50,7 +50,7 @@ Should Respond To Help Command
 Should Show Gateway Status
     [Documentation]    The status command prints uptime and frame counters.
     Boot Firmware
-    Wait For Line On Uart    >    timeout=${TIMEOUT}
+    Wait For Prompt On Uart    >    timeout=${TIMEOUT}
     Write Line To Uart    status
     Wait For Line On Uart    Gateway Status:    timeout=${TIMEOUT}
     Wait For Line On Uart    Uptime:    timeout=${TIMEOUT}
@@ -61,7 +61,7 @@ Should Show Gateway Status
 Should Read SPI Flash ID
     [Documentation]    read_spi issues the JEDEC RDID command and prints results.
     Boot Firmware
-    Wait For Line On Uart    >    timeout=${TIMEOUT}
+    Wait For Prompt On Uart    >    timeout=${TIMEOUT}
     Write Line To Uart    read_spi
     Wait For Line On Uart    SPI Flash Identification:    timeout=${TIMEOUT}
     Wait For Line On Uart    Manufacturer ID:    timeout=${TIMEOUT}
@@ -71,7 +71,7 @@ Should Read SPI Flash ID
 Should Dump Statistics
     [Documentation]    dump_stats prints TX/RX/error counters.
     Boot Firmware
-    Wait For Line On Uart    >    timeout=${TIMEOUT}
+    Wait For Prompt On Uart    >    timeout=${TIMEOUT}
     Write Line To Uart    dump_stats
     Wait For Line On Uart    System Statistics:    timeout=${TIMEOUT}
     Wait For Line On Uart    Tx Frames:    timeout=${TIMEOUT}
@@ -81,13 +81,13 @@ Should Dump Statistics
 Should Reject Unknown Command
     [Documentation]    Unrecognised commands trigger a descriptive error message.
     Boot Firmware
-    Wait For Line On Uart    >    timeout=${TIMEOUT}
+    Wait For Prompt On Uart    >    timeout=${TIMEOUT}
     Write Line To Uart    bogus_command
     Wait For Line On Uart    Unknown command:    timeout=${TIMEOUT}
 
 Should Send Custom Frame
     [Documentation]    send_frame transmits a user-specified framed packet.
     Boot Firmware
-    Wait For Line On Uart    >    timeout=${TIMEOUT}
+    Wait For Prompt On Uart    >    timeout=${TIMEOUT}
     Write Line To Uart    send_frame 5 hello
     Wait For Line On Uart    Frame sent successfully.    timeout=${TIMEOUT}

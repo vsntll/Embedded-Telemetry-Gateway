@@ -1,0 +1,14 @@
+# Python dependencies for `renode-test`.
+# Install with: pip install -r renode/requirements.txt
+#
+# psutil and construct are left unpinned from Renode's own defaults because
+# the exact pinned versions have no prebuilt Windows wheel and fail to build
+# from source without the MSVC build tools. These floating versions do have
+# wheels and install cleanly.
+robotframework==6.1
+robotframework-retryfailed==0.2.0
+pyyaml==6.0.*
+telnetlib3==2.0.*
+psutil>=6.0
+construct>=2.10.68
+pyelftools==0.30
