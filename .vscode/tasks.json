@@ -1,0 +1,63 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build Firmware",
+            "type": "shell",
+            "command": "make",
+            "options": {
+                "cwd": "${workspaceFolder}/firmware"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "Clean Firmware",
+            "type": "shell",
+            "command": "make clean",
+            "options": {
+                "cwd": "${workspaceFolder}/firmware"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Build Host Tools",
+            "type": "shell",
+            "command": "gcc -o tcp_bridge.exe tcp_bridge.c -lws2_32 -Wall && gcc -o tcp_client.exe tcp_client.c -lws2_32 -Wall && gcc -o log_parser.exe log_parser.c -Wall",
+            "options": {
+                "cwd": "${workspaceFolder}/host"
+            },
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "Launch Renode",
+            "type": "shell",
+            "command": "renode",
+            "args": ["renode/platform.resc"],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "dependsOn": ["Build Firmware"],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "group": "renode"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Run Automated Tests",
+            "type": "shell",
+            "command": "renode-test",
+            "args": ["renode/test.robot"],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "dependsOn": ["Build Firmware"],
+            "problemMatcher": []
+        }
+    ]
+}
