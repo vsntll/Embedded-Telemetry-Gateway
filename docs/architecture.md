@@ -83,7 +83,7 @@ Defines the frame format and implements a finite-state parser.  `packet_parser_f
 
 ### spi (`spi.c`)
 
-Polled SPI1 master driver.  `spi_transfer()` writes a byte to DR, waits for TXE, waits for RXNE, and returns the response byte.  `spi_read_flash_id()` issues the JEDEC RDID command (0x9F) and reads three reply bytes.
+Polled SPI1 master driver.  `spi_transfer()` waits for TXE, writes a byte to DR, waits for RXNE, and returns the response byte.  `spi_read_flash_id()` issues the JEDEC RDID command (0x9F) and reads three reply bytes.
 
 ### shell (`shell.c`)
 
