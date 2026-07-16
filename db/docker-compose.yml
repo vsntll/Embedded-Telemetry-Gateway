@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: telemetry_gateway_pg
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: gateway
+      POSTGRES_DB: telemetry_gateway
+    ports:
+      - "5432:5432"
+    volumes:
+      - telemetry_gateway_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway -d telemetry_gateway"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  telemetry_gateway_pg_data:
