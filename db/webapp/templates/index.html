@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Embedded Telemetry Gateway — Live</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --page:           #f9f9f7;
+    --surface-1:      #fcfcfb;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #898781;
+    --gridline:       #e1e0d9;
+    --baseline:       #c3c2b7;
+    --border:         rgba(11,11,11,0.10);
+    --series-1:       #2a78d6;
+    --series-1-soft:  #cde2fb;
+    --status-good:    #0ca30c;
+    --status-critical:#d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    .viz-root {
+      color-scheme: dark;
+      --page:           #0d0d0d;
+      --surface-1:      #1a1a19;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #898781;
+      --gridline:       #2c2c2a;
+      --baseline:       #383835;
+      --border:         rgba(255,255,255,0.10);
+      --series-1:       #3987e5;
+      --series-1-soft:  #184f95;
+      --status-good:    #0ca30c;
+      --status-critical:#e66767;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--page);
+    color: var(--text-primary);
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 24px 20px 60px; }
+
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0; }
+  .subtitle { color: var(--text-secondary); font-size: 13px; margin-top: 2px; }
+
+  .conn-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
+  .dot.live { background: var(--status-good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-good) 25%, transparent); }
+  .dot.dead { background: var(--status-critical); }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 20px; }
+  .tile {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .tile .label { font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
+  .tile .value { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .value.small { font-size: 18px; }
+
+  .card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    margin-bottom: 16px;
+  }
+  .card h2 { font-size: 14px; font-weight: 600; margin: 0 0 12px; color: var(--text-primary); }
+  .card .empty { color: var(--text-muted); font-size: 13px; padding: 8px 0; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 500; color: var(--text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; padding: 6px 8px; border-bottom: 1px solid var(--gridline); }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--gridline); font-variant-numeric: tabular-nums; }
+  tr:last-child td { border-bottom: none; }
+
+  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; }
+  .badge.ok { color: var(--status-good); background: color-mix(in srgb, var(--status-good) 14%, transparent); }
+  .badge.fail { color: var(--status-critical); background: color-mix(in srgb, var(--status-critical) 14%, transparent); }
+
+  svg.chart { width: 100%; height: 220px; display: block; overflow: visible; }
+  .chart-point { fill: var(--series-1); }
+  .chart-point-hit { fill: transparent; cursor: pointer; }
+  .chart-line { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linecap: round; }
+  .chart-grid { stroke: var(--gridline); stroke-width: 1; }
+  .chart-axis-label { fill: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+  footer { color: var(--text-muted); font-size: 12px; margin-top: 24px; }
+</style>
+</head>
+<body class="viz-root">
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Embedded Telemetry Gateway</h1>
+      <div class="subtitle" id="device-line">connecting…</div>
+    </div>
+    <div class="conn-badge"><span class="dot" id="conn-dot"></span><span id="conn-text">—</span></div>
+  </header>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="card">
+    <h2>Uptime trend (decoded from STATUS frame payloads, live)</h2>
+    <div id="chart-container"><div class="empty">Waiting for STATUS frames…</div></div>
+  </div>
+
+  <div class="card">
+    <h2>Reboots detected (uptime dropping between consecutive samples)</h2>
+    <div id="reboots"><div class="empty">None yet.</div></div>
+  </div>
+
+  <div class="card">
+    <h2>Recent frames</h2>
+    <div id="frames-table"><div class="empty">No frames received yet.</div></div>
+  </div>
+
+  <footer>Polling /api/live every 2s. See ../README.md for how this fits into the pipeline.</footer>
+</div>
+
+<script>
+const POLL_MS = 2000;
+
+function fmtTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return d.toLocaleTimeString([], {hour12: false});
+}
+
+function fmtMs(ms) {
+  if (ms === null || ms === undefined) return '—';
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return `${h}h ${m}m ${sec}s`;
+}
+
+function renderTiles(data) {
+  const t = data.totals;
+  const latest = data.latest_status;
+  const tiles = [
+    ['Uptime', latest ? fmtMs(latest.uptime_ms) : '—'],
+    ['TX Frames', latest ? latest.tx_frames : '—'],
+    ['RX Frames', latest ? latest.rx_frames : '—'],
+    ['Err Frames', latest ? latest.err_frames : '—'],
+    ['Total Captured', t.total_frames],
+    ['Checksum Failures', `${t.bad_checksums} (${t.checksum_failure_pct}%)`],
+  ];
+  document.getElementById('tiles').innerHTML = tiles.map(([label, value]) => `
+    <div class="tile">
+      <div class="label">${label}</div>
+      <div class="value ${String(value).length > 8 ? 'small' : ''}">${value}</div>
+    </div>
+  `).join('');
+}
+
+function renderChart(history) {
+  const container = document.getElementById('chart-container');
+  if (!history || history.length === 0) {
+    container.innerHTML = '<div class="empty">Waiting for STATUS frames…</div>';
+    return;
+  }
+  const W = 1000, H = 220, padL = 50, padR = 16, padT = 16, padB = 28;
+  const xs = history.map(p => new Date(p.received_at).getTime());
+  const ys = history.map(p => p.uptime_ms);
+  const xMin = Math.min(...xs), xMax = Math.max(...xs);
+  const yMin = 0, yMax = Math.max(...ys, 1);
+  const xScale = t => padL + (xMax === xMin ? 0 : (t - xMin) / (xMax - xMin)) * (W - padL - padR);
+  const yScale = v => H - padB - (v - yMin) / (yMax - yMin) * (H - padT - padB);
+
+  const points = history.map(p => [xScale(new Date(p.received_at).getTime()), yScale(p.uptime_ms)]);
+  const path = points.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+
+  const gridLines = [0, 0.25, 0.5, 0.75, 1].map(f => {
+    const y = padT + f * (H - padT - padB);
+    const val = Math.round(yMax * (1 - f));
+    return `<line class="chart-grid" x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}"/>
+            <text class="chart-axis-label" x="${padL - 8}" y="${y + 4}" text-anchor="end">${fmtMs(val)}</text>`;
+  }).join('');
+
+  const dots = points.map((p, i) => {
+    const h = history[i];
+    return `<g>
+      <circle class="chart-point" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4"/>
+      <circle class="chart-point-hit" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="10">
+        <title>${fmtTime(h.received_at)} — uptime ${fmtMs(h.uptime_ms)}, tx=${h.tx_frames} rx=${h.rx_frames} err=${h.err_frames}${h.checksum_valid ? '' : ' (BAD CHECKSUM)'}</title>
+      </circle>
+    </g>`;
+  }).join('');
+
+  const firstLabel = fmtTime(history[0].received_at);
+  const lastLabel = fmtTime(history[history.length - 1].received_at);
+
+  container.innerHTML = `
+    <svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      ${gridLines}
+      <line class="chart-grid" x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="var(--baseline)"/>
+      <path class="chart-line" d="${path}"/>
+      ${dots}
+      <text class="chart-axis-label" x="${padL}" y="${H - 6}">${firstLabel}</text>
+      <text class="chart-axis-label" x="${W - padR}" y="${H - 6}" text-anchor="end">${lastLabel}</text>
+    </svg>
+  `;
+}
+
+function renderReboots(reboots) {
+  const el = document.getElementById('reboots');
+  if (!reboots || reboots.length === 0) {
+    el.innerHTML = '<div class="empty">None yet.</div>';
+    return;
+  }
+  el.innerHTML = `<table><thead><tr><th>Detected at</th><th>Uptime before</th><th>Uptime after</th></tr></thead><tbody>
+    ${reboots.map(r => `<tr>
+      <td>${fmtTime(r.received_at)}</td>
+      <td>${fmtMs(r.prior_uptime_ms)}</td>
+      <td>${fmtMs(r.uptime_ms)}</td>
+    </tr>`).join('')}
+  </tbody></table>`;
+}
+
+function renderFrames(frames) {
+  const el = document.getElementById('frames-table');
+  if (!frames || frames.length === 0) {
+    el.innerHTML = '<div class="empty">No frames received yet.</div>';
+    return;
+  }
+  el.innerHTML = `<table><thead><tr><th>Received</th><th>Type</th><th>Len</th><th>Checksum</th></tr></thead><tbody>
+    ${frames.map(f => `<tr>
+      <td>${fmtTime(f.received_at)}</td>
+      <td>${f.frame_type}</td>
+      <td>${f.len}</td>
+      <td><span class="badge ${f.checksum_valid ? 'ok' : 'fail'}">${f.checksum_valid ? 'OK' : 'FAIL'}</span></td>
+    </tr>`).join('')}
+  </tbody></table>`;
+}
+
+async function poll() {
+  try {
+    const res = await fetch('/api/live');
+    const data = await res.json();
+
+    const dot = document.getElementById('conn-dot');
+    const text = document.getElementById('conn-text');
+    dot.className = 'dot ' + (data.connected ? 'live' : 'dead');
+    text.textContent = data.connected ? 'receiving telemetry' : 'no recent frames';
+
+    const deviceLine = document.getElementById('device-line');
+    deviceLine.textContent = data.device
+      ? `device '${data.device.label}' — last seen ${fmtTime(data.device.last_seen_at)}`
+      : 'no device registered yet — run host/ingest_telemetry.py';
+
+    renderTiles(data);
+    renderChart(data.uptime_history);
+    renderReboots(data.reboots);
+    renderFrames(data.recent_frames);
+  } catch (err) {
+    document.getElementById('conn-text').textContent = 'dashboard cannot reach the API';
+  }
+}
+
+poll();
+setInterval(poll, POLL_MS);
+</script>
+</body>
+</html>
