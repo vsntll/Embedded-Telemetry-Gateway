@@ -175,14 +175,17 @@ commands through it.
 ### Persisting telemetry to a database (optional)
 
 `log_parser.exe` prints frames to a terminal and nothing else. If you want
-telemetry to actually stick around — queryable, not just scrollback — see
-`db/README.md`: a small Postgres schema plus `host/ingest_telemetry.py`, a
-second independent implementation of `log_parser.c`'s frame-parsing state
-machine that writes each frame to the database instead of (or alongside)
-printing it.
+telemetry to actually stick around — queryable, not just scrollback, and
+viewable live in a browser — see `db/README.md`: a small Postgres schema,
+`host/ingest_telemetry.py` (a second independent implementation of
+`log_parser.c`'s frame-parsing state machine that writes each frame to the
+database, connecting to the bridge directly rather than being piped
+through `tcp_client.exe` — see `db/README.md` for why), and a live web
+dashboard.
 
 ```bash
-host/tcp_client.exe 127.0.0.1 12346 | python host/ingest_telemetry.py
+python host/ingest_telemetry.py       # persists frames to Postgres
+python db/webapp/app.py               # then open http://localhost:5050
 ```
 
 ## GDB debugging (optional)

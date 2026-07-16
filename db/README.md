@@ -19,7 +19,9 @@ queries/                 5 queries: frame-type distribution, checksum
                          failure rate, uptime trend, reboot detection,
                          error-rate-over-time
 scripts/run_integrity_tests.py   5 data-integrity checks
-requirements.txt         psycopg2-binary, for the ingester and test script
+webapp/app.py             Live dashboard — Flask JSON API + a self-contained
+                          polling frontend (see "Live dashboard" below)
+requirements.txt         psycopg2-binary, Flask, for the ingester/webapp/test script
 ```
 
 `host/ingest_telemetry.py` (in the existing `host/` directory, alongside
@@ -37,13 +39,28 @@ output through `log_parser.exe`:
 ./tcp_client.exe 127.0.0.1 12346 | ./log_parser.exe
 ```
 
-`ingest_telemetry.py` is a drop-in alternative (or you can run both, in two
-terminals, off two separate `tcp_client.exe` connections — the bridge
-supports more than one client). From the repo root:
+`ingest_telemetry.py` connects to the bridge **directly** instead of being
+piped through `tcp_client.exe` — deliberately, not just for convenience.
+From the repo root:
 
 ```bash
-host/tcp_client.exe 127.0.0.1 12346 | python host/ingest_telemetry.py
+python host/ingest_telemetry.py            # defaults to 127.0.0.1 12346
+python host/ingest_telemetry.py HOST PORT  # or specify explicitly
 ```
+
+**Why not pipe through `tcp_client.exe` like `log_parser.exe` does:**
+verified by actually running it — `tcp_client.exe`'s interactive mode only
+calls `recv()` in response to a line typed on stdin (see `tcp_client.c`'s
+`fgets()`-gated loop). With nothing typed — exactly the unattended
+situation an ingester runs in — it never reads the socket at all, and the
+automatic 5-second STATUS frames just sit unread; `total packets: 0`, no
+error, nothing to indicate why. That's a pre-existing quirk in
+`tcp_client.c` itself (fine for a human watching a terminal and typing
+`status` now and then, wrong for anything unattended), not something this
+persistence layer should route data through. `ingest_telemetry.py` opens
+its own socket instead, with the same "retry every 2 seconds" reconnect
+behavior `tcp_bridge.c` already uses against Renode, so it can be left
+running as a long-lived background process the same way the bridge is.
 
 ## Running it
 
@@ -60,13 +77,17 @@ docker compose -f db/docker-compose.yml exec -T postgres psql -U gateway -d tele
 
 # 3. With Renode + tcp_bridge already running (see root README), ingest telemetry:
 pip install -r db/requirements.txt
-host/tcp_client.exe 127.0.0.1 12346 | python host/ingest_telemetry.py
+python host/ingest_telemetry.py
 
-# 4. Let it run for a while (STATUS frames arrive every 5s), then query it
+# 4. Let it run for a while (STATUS frames arrive periodically), then query it
 docker compose -f db/docker-compose.yml exec -T postgres psql -U gateway -d telemetry_gateway < db/queries/03_status_uptime_trend.sql
 
 # 5. (optional) verify the data is internally consistent
 python db/scripts/run_integrity_tests.py
+
+# 6. (optional) watch it live in a browser
+python db/webapp/app.py
+# then open http://localhost:5050
 ```
 
 `DATABASE_URL` (both `ingest_telemetry.py` and `run_integrity_tests.py`)
@@ -90,6 +111,30 @@ built for fictional data shaped nothing like it. The schema here is
 purpose-built for what `docs/protocol.md` actually defines — same
 `triggers.sql`/`views.sql`/tiered-`queries/`/integrity-test structure as
 that project, applied to the real thing instead.
+
+## Live dashboard
+
+```bash
+pip install -r db/requirements.txt
+python db/webapp/app.py
+# open http://localhost:5050
+```
+
+A small Flask app (`db/webapp/app.py`): one JSON endpoint (`/api/live`)
+that the page polls every 2 seconds, and a self-contained frontend
+(`db/webapp/templates/index.html` — no build step, no CDN, no JS
+framework) that renders it. Shown live:
+
+- connection status (green dot = a frame arrived in the last 15s)
+- the latest decoded STATUS values as stat tiles (uptime, tx/rx/err frames)
+- an uptime-trend line chart, hand-drawn SVG, decoded straight from
+  `view_status_frames` — hover a point for its exact values
+- reboots detected (same logic as `queries/04_reboot_detection.sql`)
+- the 15 most recent frames, with checksum-valid/-invalid badges
+
+It's read-only and safe to leave running alongside `ingest_telemetry.py` —
+querying, not writing. `WEB_PORT` (default `5050`) and `DATABASE_URL`
+are both overridable via environment variables.
 
 ## Checksum verified twice, independently
 
