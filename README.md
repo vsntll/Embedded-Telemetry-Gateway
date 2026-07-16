@@ -45,6 +45,7 @@ of the whole thing.
 | MinGW gcc/make | Any | ucrt64 build (`C:/msys64/ucrt64/bin`) for building host tools |
 | Python 3 + pip | 3.9+ | For `renode-test`'s dependencies, see `renode/requirements.txt` |
 | VS Code | Any | Optional, with C/C++ extension (ms-vscode.cpptools) for GDB debugging |
+| Docker | Any | Optional, only for persisting telemetry to Postgres — see `db/README.md` |
 
 ### Windows / Git Bash gotchas
 
@@ -170,6 +171,19 @@ The bridge retries its connection to Renode every 2 seconds, so start it
 before or after Renode — just wait for it to connect. Remember: this path
 only carries USART2 telemetry, not the USART1 shell, so you can't send shell
 commands through it.
+
+### Persisting telemetry to a database (optional)
+
+`log_parser.exe` prints frames to a terminal and nothing else. If you want
+telemetry to actually stick around — queryable, not just scrollback — see
+`db/README.md`: a small Postgres schema plus `host/ingest_telemetry.py`, a
+second independent implementation of `log_parser.c`'s frame-parsing state
+machine that writes each frame to the database instead of (or alongside)
+printing it.
+
+```bash
+host/tcp_client.exe 127.0.0.1 12346 | python host/ingest_telemetry.py
+```
 
 ## GDB debugging (optional)
 
