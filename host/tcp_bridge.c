@@ -1,115 +1,141 @@
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-
-#include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <windows.h>
+#define close closesocket
+#define sleep(s) Sleep((s) * 1000)
+#else
+#include <sys/socket.h>
+#include <sys/select.h>
+#include <netinet/in.h>
+#include <netdb.h>
+#include <unistd.h>
+#include <signal.h>
+#include <string.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
 
-#define RENODE_PORT "12345"
-#define BRIDGE_PORT "12346"
 #define BUFFER_SIZE 512
 
-void cleanup(SOCKET s1, SOCKET s2, SOCKET s3) {
-    if (s1 != INVALID_SOCKET) closesocket(s1);
-    if (s2 != INVALID_SOCKET) closesocket(s2);
-    if (s3 != INVALID_SOCKET) closesocket(s3);
+static const char *env_or(const char *name, const char *fallback) {
+    const char *v = getenv(name);
+    return (v && *v) ? v : fallback;
+}
+
+static void cleanup(int s1, int s2, int s3) {
+    if (s1 != -1) close(s1);
+    if (s2 != -1) close(s2);
+    if (s3 != -1) close(s3);
+#ifdef _WIN32
     WSACleanup();
+#endif
 }
 
 int main(void) {
-    WSADATA wsaData;
     int iResult;
+    const char *renode_host = env_or("RENODE_HOST", "127.0.0.1");
+    const char *renode_port = env_or("RENODE_PORT", "12345");
+    const char *bridge_port = env_or("BRIDGE_PORT", "12346");
 
+#ifdef _WIN32
+    WSADATA wsaData;
     iResult = WSAStartup(MAKEWORD(2, 2), &wsaData);
     if (iResult != 0) {
         printf("WSAStartup failed: %d\n", iResult);
         return 1;
     }
+#else
+    setvbuf(stdout, NULL, _IOLBF, 0); // line-buffered so container logs appear promptly
+    signal(SIGPIPE, SIG_IGN); // a dropped client must not kill the bridge
+#endif
 
     // 1. Create listening socket for host clients
     struct addrinfo *result = NULL, hints;
-    ZeroMemory(&hints, sizeof(hints));
+    memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_protocol = IPPROTO_TCP;
     hints.ai_flags = AI_PASSIVE;
 
-    iResult = getaddrinfo(NULL, BRIDGE_PORT, &hints, &result);
+    iResult = getaddrinfo(NULL, bridge_port, &hints, &result);
     if (iResult != 0) {
         printf("getaddrinfo failed: %d\n", iResult);
-        WSACleanup();
+        cleanup(-1, -1, -1);
         return 1;
     }
 
-    SOCKET listen_fd = socket(result->ai_family, result->ai_socktype, result->ai_protocol);
-    if (listen_fd == INVALID_SOCKET) {
-        printf("Error at socket(): %d\n", WSAGetLastError());
+    int listen_fd = socket(result->ai_family, result->ai_socktype, result->ai_protocol);
+    if (listen_fd == -1) {
+        perror("socket");
         freeaddrinfo(result);
-        WSACleanup();
+        cleanup(-1, -1, -1);
         return 1;
     }
 
+    int yes = 1;
+    setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&yes, sizeof(yes));
     iResult = bind(listen_fd, result->ai_addr, (int)result->ai_addrlen);
-    if (iResult == SOCKET_ERROR) {
-        printf("bind failed: %d\n", WSAGetLastError());
+    if (iResult == -1) {
+        perror("bind");
         freeaddrinfo(result);
-        cleanup(listen_fd, INVALID_SOCKET, INVALID_SOCKET);
+        cleanup(listen_fd, -1, -1);
         return 1;
     }
     freeaddrinfo(result);
 
-    if (listen(listen_fd, SOMAXCONN) == SOCKET_ERROR) {
-        printf("listen failed: %d\n", WSAGetLastError());
-        cleanup(listen_fd, INVALID_SOCKET, INVALID_SOCKET);
+    if (listen(listen_fd, SOMAXCONN) == -1) {
+        perror("listen");
+        cleanup(listen_fd, -1, -1);
         return 1;
     }
 
-    printf("Host TCP Bridge listening on port %s...\n", BRIDGE_PORT);
+    printf("Host TCP Bridge listening on port %s...\n", bridge_port);
 
     // 2. Connect to Renode UART TCP Server
-    SOCKET renode_fd = INVALID_SOCKET;
-    printf("Connecting to Renode on port %s...\n", RENODE_PORT);
+    int renode_fd = -1;
+    printf("Connecting to Renode at %s:%s...\n", renode_host, renode_port);
     
     // Try to connect in a loop (Renode might not be running yet)
     struct addrinfo *renode_info = NULL;
     hints.ai_flags = 0;
-    iResult = getaddrinfo("127.0.0.1", RENODE_PORT, &hints, &renode_info);
+    iResult = getaddrinfo(renode_host, renode_port, &hints, &renode_info);
     if (iResult != 0) {
         printf("getaddrinfo for Renode failed: %d\n", iResult);
-        cleanup(listen_fd, INVALID_SOCKET, INVALID_SOCKET);
+        cleanup(listen_fd, -1, -1);
         return 1;
     }
 
-    while (renode_fd == INVALID_SOCKET) {
+    while (renode_fd == -1) {
         renode_fd = socket(renode_info->ai_family, renode_info->ai_socktype, renode_info->ai_protocol);
-        if (renode_fd == INVALID_SOCKET) {
-            printf("Socket creation failed: %d\n", WSAGetLastError());
+        if (renode_fd == -1) {
+            perror("socket");
             break;
         }
 
         iResult = connect(renode_fd, renode_info->ai_addr, (int)renode_info->ai_addrlen);
-        if (iResult == SOCKET_ERROR) {
-            closesocket(renode_fd);
-            renode_fd = INVALID_SOCKET;
+        if (iResult == -1) {
+            close(renode_fd);
+            renode_fd = -1;
             printf("Connection to Renode failed. Retrying in 2 seconds...\n");
-            Sleep(2000);
+            sleep(2);
         }
     }
     freeaddrinfo(renode_info);
 
-    if (renode_fd == INVALID_SOCKET) {
+    if (renode_fd == -1) {
         printf("Could not connect to Renode. Exiting.\n");
-        cleanup(listen_fd, INVALID_SOCKET, INVALID_SOCKET);
+        cleanup(listen_fd, -1, -1);
         return 1;
     }
 
     printf("Connected to Renode!\n");
 
-    SOCKET client_fd = INVALID_SOCKET;
+    int client_fd = -1;
     char buffer[BUFFER_SIZE];
 
     // 3. Bidirectional select loop
@@ -119,23 +145,25 @@ int main(void) {
 
         FD_SET(listen_fd, &read_fds);
         FD_SET(renode_fd, &read_fds);
-        if (client_fd != INVALID_SOCKET) {
+        int maxfd = listen_fd > renode_fd ? listen_fd : renode_fd;
+        if (client_fd != -1) {
             FD_SET(client_fd, &read_fds);
+            if (client_fd > maxfd) maxfd = client_fd;
         }
 
-        int activity = select(0, &read_fds, NULL, NULL, NULL);
-        if (activity == SOCKET_ERROR) {
-            printf("select error: %d\n", WSAGetLastError());
+        int activity = select(maxfd + 1, &read_fds, NULL, NULL, NULL);
+        if (activity == -1) {
+            perror("select");
             break;
         }
 
         // Handle incoming connection on listen port
         if (FD_ISSET(listen_fd, &read_fds)) {
-            SOCKET new_client = accept(listen_fd, NULL, NULL);
-            if (new_client != INVALID_SOCKET) {
-                if (client_fd != INVALID_SOCKET) {
+            int new_client = accept(listen_fd, NULL, NULL);
+            if (new_client != -1) {
+                if (client_fd != -1) {
                     printf("Disconnecting old client to accept new one.\n");
-                    closesocket(client_fd);
+                    close(client_fd);
                 }
                 client_fd = new_client;
                 printf("New host client connected!\n");
@@ -153,28 +181,28 @@ int main(void) {
             printf("[Telemetry Bridge] Forwarding %d bytes to client\n", bytes_received);
 
             // Forward to client if active
-            if (client_fd != INVALID_SOCKET) {
+            if (client_fd != -1) {
                 int bytes_sent = send(client_fd, buffer, bytes_received, 0);
-                if (bytes_sent == SOCKET_ERROR) {
+                if (bytes_sent == -1) {
                     printf("Failed to send to client. Disconnecting client.\n");
-                    closesocket(client_fd);
-                    client_fd = INVALID_SOCKET;
+                    close(client_fd);
+                    client_fd = -1;
                 }
             }
         }
 
         // Handle data from client (commands/requests)
-        if (client_fd != INVALID_SOCKET && FD_ISSET(client_fd, &read_fds)) {
+        if (client_fd != -1 && FD_ISSET(client_fd, &read_fds)) {
             int bytes_received = recv(client_fd, buffer, BUFFER_SIZE, 0);
             if (bytes_received <= 0) {
                 printf("Client disconnected.\n");
-                closesocket(client_fd);
-                client_fd = INVALID_SOCKET;
+                close(client_fd);
+                client_fd = -1;
             } else {
                 printf("[Command Bridge] Forwarding %d bytes to Renode\n", bytes_received);
                 // Forward to Renode
                 int bytes_sent = send(renode_fd, buffer, bytes_received, 0);
-                if (bytes_sent == SOCKET_ERROR) {
+                if (bytes_sent == -1) {
                     printf("Failed to send to Renode.\n");
                     break;
                 }
