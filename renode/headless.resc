@@ -1,0 +1,16 @@
+# headless.resc — container variant of platform.resc (no GUI windows).
+# USART1 shell is exposed on TCP 12347 instead of an analyzer window.
+
+using sysbus
+
+mach create "virtual-embedded-gateway"
+machine LoadPlatformDescription @renode/platform.repl
+sysbus LoadELF @firmware/firmware.elf
+
+emulation CreateServerSocketTerminal 12347 "shell_server" false
+connector Connect sysbus.usart1 shell_server
+
+emulation CreateServerSocketTerminal 12345 "telemetry_server" false
+connector Connect sysbus.usart2 telemetry_server
+
+start

@@ -1,0 +1,6 @@
+.git
+**/*.o
+**/*.elf
+**/*.exe
+renode/logs
+renode/snapshots
