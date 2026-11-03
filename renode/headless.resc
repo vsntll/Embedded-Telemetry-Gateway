@@ -6,6 +6,8 @@ using sysbus
 mach create "virtual-embedded-gateway"
 machine LoadPlatformDescription @renode/platform.repl
 sysbus LoadELF @firmware/firmware.elf
+# The firmware busy-polls; fewer instructions per virtual second keeps the sim near real time.
+cpu PerformanceInMips 5
 
 emulation CreateServerSocketTerminal 12347 "shell_server" false
 connector Connect sysbus.usart1 shell_server
