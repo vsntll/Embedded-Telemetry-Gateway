@@ -14,6 +14,7 @@
 #define MSG_TYPE_SPI_DATA 0x03
 #define MSG_TYPE_ERROR    0x04
 #define MSG_TYPE_COMMAND  0x05
+#define MSG_TYPE_SENSOR   0x06
 
 typedef struct {
     uint8_t type;

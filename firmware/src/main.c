@@ -2,6 +2,7 @@
 #include "spi.h"
 #include "shell.h"
 #include "telemetry.h"
+#include "sensor.h"
 #include <stdint.h>
 
 #define SYSTICK_CTRL (*(volatile uint32_t *)0xE000E010)
@@ -74,11 +75,14 @@ int main(void) {
     uart2_init();
     spi_init();
     telemetry_init();
+    sensor_init();
 
     uart_printf("\r\nSystem Initialized!\r\n");
     shell_init();
 
     uint32_t last_telemetry_time = 0;
+    uint32_t last_model_time = 0;
+    uint32_t last_sensor_time = 0;
 
     while (1) {
         uart_poll();
@@ -87,6 +91,16 @@ int main(void) {
         if (uptime_ms - last_telemetry_time >= 5000) {
             telemetry_send_status();
             last_telemetry_time = uptime_ms;
+        }
+
+        if (uptime_ms - last_model_time >= 100) {
+            sensor_update();
+            last_model_time += 100;
+        }
+
+        if (uptime_ms - last_sensor_time >= 1000) {
+            telemetry_send_sensor();
+            last_sensor_time = uptime_ms;
         }
     }
 

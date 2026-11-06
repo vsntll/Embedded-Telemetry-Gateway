@@ -1,5 +1,6 @@
 #include "telemetry.h"
 #include "uart.h"
+#include "sensor.h"
 #include <string.h>
 
 static uint16_t tx_frames = 0;
@@ -71,6 +72,24 @@ void telemetry_send_status(void) {
     pkt.payload[8] = (uint8_t)(err_frames >> 8);
     pkt.payload[9] = (uint8_t)err_frames;
 
+    pkt.checksum = packet_calculate_checksum(&pkt);
+
+    telemetry_send_frame_to_hardware(&pkt);
+}
+
+void telemetry_send_sensor(void) {
+    sensor_reading_t r = sensor_read();
+    packet_t pkt;
+    pkt.type = MSG_TYPE_SENSOR;
+    pkt.len = 8;
+    pkt.payload[0] = (uint8_t)(r.shaft_rpm >> 8);
+    pkt.payload[1] = (uint8_t)r.shaft_rpm;
+    pkt.payload[2] = (uint8_t)((uint16_t)r.exhaust_decic >> 8);
+    pkt.payload[3] = (uint8_t)r.exhaust_decic;
+    pkt.payload[4] = r.fuel_valve_pct;
+    pkt.payload[5] = (uint8_t)((uint16_t)r.setpoint_err_rpm >> 8);
+    pkt.payload[6] = (uint8_t)r.setpoint_err_rpm;
+    pkt.payload[7] = r.flags;
     pkt.checksum = packet_calculate_checksum(&pkt);
 
     telemetry_send_frame_to_hardware(&pkt);
