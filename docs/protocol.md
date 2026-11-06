@@ -41,6 +41,7 @@ A receiver recalculates this value and discards frames where it does not match t
 | 0x03 | SPI_DATA | Firmware → Host | Raw bytes read from SPI flash |
 | 0x04 | ERROR | Firmware → Host | Error condition notification |
 | 0x05 | COMMAND | Host → Firmware | Generic command payload |
+| 0x06 | SENSOR | Firmware → Host | Gas-turbine governor readings, every 1 s |
 
 ---
 
@@ -63,6 +64,21 @@ uint16_t tx  = ((uint16_t)p[4] << 8) | p[5];
 uint16_t rx  = ((uint16_t)p[6] << 8) | p[7];
 uint16_t err = ((uint16_t)p[8] << 8) | p[9];
 ```
+
+---
+
+## SENSOR Frame Payload (8 bytes)
+
+Sent every 1 second. Values come from a gas-turbine governor model (`firmware/src/sensor.c`) ported from
+[Gas-Turbine-Speed-Governor](https://github.com/vsntll/Gas-Turbine-Speed-Governor), updated every 100 ms.
+
+| Bytes | Field | Encoding |
+|-------|-------|----------|
+| 0–1 | Shaft speed | uint16_t, big-endian, rpm (rated 3600) |
+| 2–3 | Exhaust temp | int16_t, big-endian, 0.1 °C units |
+| 4 | Fuel valve | uint8_t, % open |
+| 5–6 | Setpoint error | int16_t, big-endian, rpm (setpoint − speed) |
+| 7 | Flags | bit 0 = overspeed fault injected, bit 1 = overtemp fault injected, bit 2 = valve saturated |
 
 ---
 
@@ -161,3 +177,12 @@ send_frame 5 hello
 ```
 
 Sends: `[0x7E] [05] [05] [68 65 6C 6C 6F] [CKSUM] [0x7F]`
+
+### `sensor`
+
+Prints the current governor readings (shaft rpm, exhaust temp in 0.1 °C, valve %, setpoint error, flags).
+
+### `inject <overspeed|overtemp|off>`
+
+Forces a fault for demos: `overspeed` sticks the fuel valve fully open so the shaft runs away;
+`overtemp` adds a 200 °C hot-section offset to exhaust temp; `off` clears the fault.
