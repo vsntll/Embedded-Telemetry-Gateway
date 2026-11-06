@@ -2,6 +2,7 @@
 #include "uart.h"
 #include "spi.h"
 #include "telemetry.h"
+#include "sensor.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -30,6 +31,8 @@ static void handle_command(char *line) {
         uart_printf("  read_spi   - Read simulated SPI Flash ID\r\n");
         uart_printf("  dump_stats - Dump communication and packet stats\r\n");
         uart_printf("  send_frame <type> <data> - Send a framed packet (data is string)\r\n");
+        uart_printf("  sensor     - Show governor sensor readings\r\n");
+        uart_printf("  inject <overspeed|overtemp|off> - Force a sensor fault\r\n");
     } else if (strcmp(cmd, "status") == 0) {
         uart_printf("\r\nGateway Status:\r\n");
         uart_printf("  Uptime:       %lu ms\r\n", telemetry_get_uptime());
@@ -55,6 +58,27 @@ static void handle_command(char *line) {
             telemetry_send_custom_frame(type, (const uint8_t *)data_str, strlen(data_str));
             uart_printf("\r\nFrame sent successfully.\r\n");
         }
+    } else if (strcmp(cmd, "sensor") == 0) {
+        sensor_reading_t r = sensor_read();
+        uart_printf("\r\nSensor:\r\n");
+        uart_printf("  Shaft:   %u rpm\r\n", r.shaft_rpm);
+        uart_printf("  Exhaust: %d dC\r\n", r.exhaust_decic);
+        uart_printf("  Valve:   %u pct\r\n", r.fuel_valve_pct);
+        uart_printf("  SpErr:   %d rpm\r\n", r.setpoint_err_rpm);
+        uart_printf("  Flags:   0x%02X\r\n", r.flags);
+    } else if (strcmp(cmd, "inject") == 0) {
+        char *arg = strtok(NULL, " ");
+        if (arg && strcmp(arg, "overspeed") == 0) {
+            sensor_inject(FAULT_OVERSPEED);
+        } else if (arg && strcmp(arg, "overtemp") == 0) {
+            sensor_inject(FAULT_OVERTEMP);
+        } else if (arg && strcmp(arg, "off") == 0) {
+            sensor_inject(FAULT_NONE);
+        } else {
+            uart_printf("\r\nUsage: inject <overspeed|overtemp|off>\r\n");
+            arg = NULL;
+        }
+        if (arg) uart_printf("\r\nFault injected: %s (flags=0x%02X)\r\n", arg, sensor_read().flags);
     } else {
         uart_printf("\r\nUnknown command: '%s'. Type 'help' for options.\r\n", cmd);
     }
