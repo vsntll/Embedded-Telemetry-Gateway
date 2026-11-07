@@ -91,3 +91,15 @@ Should Send Custom Frame
     Wait For Prompt On Uart    >    timeout=${TIMEOUT}
     Write Line To Uart    send_frame 5 hello
     Wait For Line On Uart    Frame sent successfully.    timeout=${TIMEOUT}
+
+Should Flag Injected Overspeed
+    [Documentation]    inject overspeed sets the overspeed flag in sensor readings.
+    Boot Firmware
+    Wait For Prompt On Uart    >    timeout=${TIMEOUT}
+    Write Line To Uart    sensor
+    Wait For Line On Uart    Flags:${SPACE * 3}0x00    timeout=${TIMEOUT}
+    Write Line To Uart    inject overspeed
+    Wait For Line On Uart    Fault injected: overspeed (flags=0x01)    timeout=${TIMEOUT}
+    Write Line To Uart    sensor
+    # bit 0 = overspeed; bit 2 (valve saturated) appears after the next 100 ms model tick
+    Wait For Line On Uart    Flags: +0x0[15]    timeout=${TIMEOUT}    treatAsRegex=true
