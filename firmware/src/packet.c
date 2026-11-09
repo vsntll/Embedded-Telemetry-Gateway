@@ -1,99 +1,46 @@
 #include "packet.h"
+#include "crc16.h"
+#include "sha256.h"
+#include <string.h>
 
-void packet_parser_init(packet_parser_t *parser) {
-    parser->state = PARSER_STATE_SOF;
-    parser->payload_idx = 0;
-    parser->calculated_checksum = 0;
-}
+#ifndef HMAC_KEY
+#error "HMAC_KEY must be defined at build time (see Makefile)"
+#endif
 
-uint8_t packet_calculate_checksum(const packet_t *packet) {
-    uint8_t sum = packet->type;
-    sum += packet->len;
-    for (uint8_t i = 0; i < packet->len; i++) {
-        sum += packet->payload[i];
-    }
-    return sum;
-}
+/* shortcut: key compiled in for the demo; real systems load it from secure storage. */
+static const uint8_t hmac_key[] = HMAC_KEY;
 
-bool packet_parser_feed(packet_parser_t *parser, uint8_t byte, packet_t *out_packet) {
-    switch (parser->state) {
-        case PARSER_STATE_SOF:
-            if (byte == PACKET_SOF) {
-                parser->state = PARSER_STATE_LEN;
-                parser->packet.len = 0;
-                parser->payload_idx = 0;
-                parser->calculated_checksum = 0;
-            }
-            break;
-
-        case PARSER_STATE_LEN:
-            if (byte <= MAX_PAYLOAD_SIZE) {
-                parser->packet.len = byte;
-                parser->calculated_checksum += byte;
-                parser->state = PARSER_STATE_TYPE;
-            } else {
-                parser->state = PARSER_STATE_SOF;
-            }
-            break;
-
-        case PARSER_STATE_TYPE:
-            parser->packet.type = byte;
-            parser->calculated_checksum += byte;
-            if (parser->packet.len > 0) {
-                parser->state = PARSER_STATE_PAYLOAD;
-            } else {
-                parser->state = PARSER_STATE_CHECKSUM;
-            }
-            break;
-
-        case PARSER_STATE_PAYLOAD:
-            parser->packet.payload[parser->payload_idx++] = byte;
-            parser->calculated_checksum += byte;
-            if (parser->payload_idx >= parser->packet.len) {
-                parser->state = PARSER_STATE_CHECKSUM;
-            }
-            break;
-
-        case PARSER_STATE_CHECKSUM:
-            parser->packet.checksum = byte;
-            parser->state = PARSER_STATE_EOF;
-            break;
-
-        case PARSER_STATE_EOF:
-            parser->state = PARSER_STATE_SOF;
-            if (byte == PACKET_EOF) {
-                if (parser->packet.checksum == parser->calculated_checksum) {
-                    *out_packet = parser->packet;
-                    return true;
-                }
-            }
-            break;
-
-        default:
-            parser->state = PARSER_STATE_SOF;
-            break;
-    }
-    return false;
-}
+static uint16_t seq_count[256]; /* per-APID, 14-bit */
 
 uint16_t packet_serialize(const packet_t *packet, uint8_t *buffer, uint16_t max_len) {
-    uint16_t required_len = 5 + packet->len; // SOF, LEN, TYPE, payload, CHECKSUM, EOF
-    if (required_len > max_len) {
+    uint16_t n = packet->len;
+    uint16_t body = CCSDS_HDR_SIZE + n + HMAC_TAG_SIZE;
+    uint16_t total = PACKET_OVERHEAD + n;
+    if (n > MAX_PAYLOAD_SIZE || total > max_len) {
         return 0;
     }
 
-    uint16_t idx = 0;
-    buffer[idx++] = PACKET_SOF;
-    buffer[idx++] = packet->len;
-    buffer[idx++] = packet->type;
+    uint16_t apid = packet->type;                  /* one APID per message type */
+    uint16_t seq = seq_count[packet->type];
+    seq_count[packet->type] = (seq + 1) & 0x3FFF;
+    uint16_t data_len = n + HMAC_TAG_SIZE - 1;     /* CCSDS: packet data field octets - 1 */
 
-    for (uint8_t i = 0; i < packet->len; i++) {
-        buffer[idx++] = packet->payload[i];
-    }
+    uint8_t *hdr = buffer + 2;
+    hdr[0] = (uint8_t)((0u << 5) | (0u << 4) | (0u << 3) | ((apid >> 8) & 0x07)); /* ver 0, TM, no sec hdr */
+    hdr[1] = (uint8_t)apid;
+    hdr[2] = (uint8_t)(0xC0 | ((seq >> 8) & 0x3F));                              /* unsegmented */
+    hdr[3] = (uint8_t)seq;
+    hdr[4] = (uint8_t)(data_len >> 8);
+    hdr[5] = (uint8_t)data_len;
+    memcpy(hdr + CCSDS_HDR_SIZE, packet->payload, n);
+    hmac_sha256(hmac_key, sizeof(hmac_key) - 1, hdr, CCSDS_HDR_SIZE + n,
+                hdr + CCSDS_HDR_SIZE + n, HMAC_TAG_SIZE);
 
-    uint8_t checksum = packet_calculate_checksum(packet);
-    buffer[idx++] = checksum;
-    buffer[idx++] = PACKET_EOF;
-
-    return idx;
+    buffer[0] = PACKET_SOF;
+    buffer[1] = (uint8_t)body;
+    uint16_t crc = crc16_ccitt(buffer + 1, 1 + body); /* covers LEN through the tag */
+    buffer[2 + body] = (uint8_t)(crc >> 8);
+    buffer[3 + body] = (uint8_t)crc;
+    buffer[4 + body] = PACKET_EOF;
+    return total;
 }

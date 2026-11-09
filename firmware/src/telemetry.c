@@ -44,7 +44,7 @@ uint16_t telemetry_get_err_count(void) {
 }
 
 void telemetry_send_frame_to_hardware(const packet_t *pkt) {
-    uint8_t buffer[128];
+    uint8_t buffer[MAX_FRAME_SIZE];
     uint16_t len = packet_serialize(pkt, buffer, sizeof(buffer));
     if (len > 0) {
         uart2_write(buffer, len);
@@ -72,8 +72,6 @@ void telemetry_send_status(void) {
     pkt.payload[8] = (uint8_t)(err_frames >> 8);
     pkt.payload[9] = (uint8_t)err_frames;
 
-    pkt.checksum = packet_calculate_checksum(&pkt);
-
     telemetry_send_frame_to_hardware(&pkt);
 }
 
@@ -90,8 +88,6 @@ void telemetry_send_sensor(void) {
     pkt.payload[5] = (uint8_t)((uint16_t)r.setpoint_err_rpm >> 8);
     pkt.payload[6] = (uint8_t)r.setpoint_err_rpm;
     pkt.payload[7] = r.flags;
-    pkt.checksum = packet_calculate_checksum(&pkt);
-
     telemetry_send_frame_to_hardware(&pkt);
 }
 
@@ -100,8 +96,6 @@ void telemetry_send_spi_data(const uint8_t *data, uint8_t len) {
     pkt.type = MSG_TYPE_SPI_DATA;
     pkt.len = len > MAX_PAYLOAD_SIZE ? MAX_PAYLOAD_SIZE : len;
     memcpy(pkt.payload, data, pkt.len);
-    pkt.checksum = packet_calculate_checksum(&pkt);
-
     telemetry_send_frame_to_hardware(&pkt);
 }
 
@@ -110,8 +104,6 @@ void telemetry_send_custom_frame(uint8_t type, const uint8_t *payload, uint8_t l
     pkt.type = type;
     pkt.len = len > MAX_PAYLOAD_SIZE ? MAX_PAYLOAD_SIZE : len;
     memcpy(pkt.payload, payload, pkt.len);
-    pkt.checksum = packet_calculate_checksum(&pkt);
-
     telemetry_send_frame_to_hardware(&pkt);
 }
 

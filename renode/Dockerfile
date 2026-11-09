@@ -4,7 +4,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends make gcc-arm-no
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src/firmware
 COPY firmware/ .
-RUN make clean >/dev/null 2>&1; make CC=arm-none-eabi-gcc OBJCOPY=arm-none-eabi-objcopy
+ARG HMAC_KEY=dev-only-hmac-key-change-me
+RUN make clean >/dev/null 2>&1; make CC=arm-none-eabi-gcc OBJCOPY=arm-none-eabi-objcopy HMAC_KEY="$HMAC_KEY"
 
 FROM antmicro/renode:latest
 WORKDIR /home/developer/gateway
