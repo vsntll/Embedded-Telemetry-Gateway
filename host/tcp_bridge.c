@@ -36,6 +36,28 @@ static void cleanup(int s1, int s2, int s3) {
 #endif
 }
 
+/* Optional demo hook: bytes sent to INJECT_PORT go to the ground client as if they came
+   from Renode, modelling an attacker transmitting on the downlink. Off unless set. */
+static int open_inject_listener(const char *port) {
+    struct addrinfo hints, *ai = NULL;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_flags = AI_PASSIVE;
+    if (getaddrinfo(NULL, port, &hints, &ai) != 0) return -1;
+    int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+    int yes = 1;
+    if (fd != -1) setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&yes, sizeof(yes));
+    if (fd != -1 && (bind(fd, ai->ai_addr, (int)ai->ai_addrlen) == -1 || listen(fd, 1) == -1)) {
+        close(fd);
+        fd = -1;
+    }
+    freeaddrinfo(ai);
+    if (fd == -1) perror("inject listener");
+    else printf("Downlink inject port %s enabled (demo only)\n", port);
+    return fd;
+}
+
 int main(void) {
     int iResult;
     const char *renode_host = env_or("RENODE_HOST", "127.0.0.1");
@@ -137,6 +159,9 @@ int main(void) {
 
     int client_fd = -1;
     char buffer[BUFFER_SIZE];
+    const char *inject_port = getenv("INJECT_PORT");
+    int inject_listen_fd = (inject_port && *inject_port) ? open_inject_listener(inject_port) : -1;
+    int inject_fd = -1;
 
     // 3. Bidirectional select loop
     while (true) {
@@ -146,6 +171,14 @@ int main(void) {
         FD_SET(listen_fd, &read_fds);
         FD_SET(renode_fd, &read_fds);
         int maxfd = listen_fd > renode_fd ? listen_fd : renode_fd;
+        if (inject_listen_fd != -1) {
+            FD_SET(inject_listen_fd, &read_fds);
+            if (inject_listen_fd > maxfd) maxfd = inject_listen_fd;
+        }
+        if (inject_fd != -1) {
+            FD_SET(inject_fd, &read_fds);
+            if (inject_fd > maxfd) maxfd = inject_fd;
+        }
         if (client_fd != -1) {
             FD_SET(client_fd, &read_fds);
             if (client_fd > maxfd) maxfd = client_fd;
@@ -208,7 +241,29 @@ int main(void) {
                 }
             }
         }
+
+        if (inject_listen_fd != -1 && FD_ISSET(inject_listen_fd, &read_fds)) {
+            int fd = accept(inject_listen_fd, NULL, NULL);
+            if (fd != -1) {
+                if (inject_fd != -1) close(inject_fd);
+                inject_fd = fd;
+            }
+        }
+
+        if (inject_fd != -1 && FD_ISSET(inject_fd, &read_fds)) {
+            int n = recv(inject_fd, buffer, BUFFER_SIZE, 0);
+            if (n <= 0) {
+                close(inject_fd);
+                inject_fd = -1;
+            } else if (client_fd != -1) {
+                printf("[Inject] Forwarding %d injected bytes to client\n", n);
+                send(client_fd, buffer, n, 0);
+            }
+        }
     }
+
+    if (inject_fd != -1) close(inject_fd);
+    if (inject_listen_fd != -1) close(inject_listen_fd);
 
     cleanup(listen_fd, renode_fd, client_fd);
     return 0;
