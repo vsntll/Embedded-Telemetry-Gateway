@@ -189,6 +189,24 @@ through the Cortex-M4 GDB stub. Useful one-liners:
 (gdb) print tx_frames
 ```
 
+## Frame security (v2)
+
+Frames carry a CCSDS primary header, a truncated HMAC-SHA256 tag and a
+CRC-16-CCITT (layout in `docs/protocol.md`). The CRC catches line noise; the
+HMAC catches tampering and forgery; per-APID sequence counts let the ground
+side reject replays.
+
+- **Key:** compiled in from a build flag: `make HMAC_KEY=...` (default
+  `dev-only-hmac-key-change-me`). The ground service must use the same value
+  in `GATEWAY_HMAC_KEY`. **Known limitation:** a compiled-in key is a demo
+  shortcut. Real flight systems load keys from secure storage and rotate them.
+- **SHA-256:** `firmware/src/sha256.c` is based on Brad Conte's public-domain
+  [crypto-algorithms](https://github.com/B-Con/crypto-algorithms).
+- **Forged-frame demo:** if the bridge is started with `INJECT_PORT` set, any
+  bytes sent to that port are forwarded to the ground client as if they came
+  from the device, which stands in for an attacker transmitting on the downlink.
+  Leave it unset outside demos.
+
 ## Running the automated tests
 
 ```bash

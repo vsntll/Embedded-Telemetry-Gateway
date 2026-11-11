@@ -1,40 +1,71 @@
 # Protocol Documentation
 
-## Packet Frame Format
+## Packet Frame Format (v2)
 
-All telemetry and command data is transported in framed packets.
+SOF, LEN and EOF form the UART link layer. Inside them is a CCSDS space packet
+with an authentication tag, protected by a CRC.
 
-```
-Byte 0:        SOF       = 0x7E  (start-of-frame marker)
-Byte 1:        LEN       = number of payload bytes (0–64)
-Byte 2:        TYPE      = message type identifier
-Bytes 3…N:     PAYLOAD   = LEN bytes of type-specific data
-Byte N+1:      CHECKSUM  = 8-bit sum of (LEN + TYPE + all PAYLOAD bytes)
-Byte N+2:      EOF       = 0x7F  (end-of-frame marker)
-```
+| Field | Bytes | Notes |
+|-------|-------|-------|
+| SOF | 1 | `0x7E` |
+| LEN | 1 | Bytes from the CCSDS header through the HMAC tag: `6 + n + 16` (22–86) |
+| CCSDS primary header | 6 | See below |
+| Data | n | Message payload, 0–64 bytes (same layouts as v1) |
+| HMAC-SHA256 tag | 16 | Truncated to 16 bytes; computed over header + data |
+| CRC-16-CCITT | 2 | Big-endian; poly `0x1021`, init `0xFFFF`; covers LEN through the tag |
+| EOF | 1 | `0x7F` |
 
-Minimum frame (zero-payload): **5 bytes**  
-Maximum frame (64-byte payload): **69 bytes**
+Minimum frame (no data): **27 bytes**  
+Maximum frame (64-byte data): **91 bytes**
+
+The receiver checks the CRC first (cheap, catches line noise), then the HMAC tag
+(catches tampering and forgery), then the sequence count (catches replays).
+
+### CCSDS primary header (6 bytes, big-endian bit fields)
+
+| Bits | Field | Value |
+|------|-------|-------|
+| 3 | Version | `000` |
+| 1 | Type | `0` (telemetry) |
+| 1 | Secondary header flag | `0` |
+| 11 | APID | Message type code (one APID per type, table below) |
+| 2 | Sequence flags | `11` (unsegmented) |
+| 14 | Sequence count | Per-APID, increments on every packet, wraps at 16384 |
+| 16 | Data length | Packet data field length − 1, where the data field is data + tag (`n + 16 − 1`) |
+
+### HMAC key
+
+The firmware takes the key from a build flag (`make HMAC_KEY=...`, default
+`dev-only-hmac-key-change-me`). The ground service reads the same key from
+`GATEWAY_HMAC_KEY`. Compiling the key in is a demo shortcut: real systems
+load keys from secure storage.
+
+### Replay protection
+
+The receiver keeps the last sequence count seen per APID and drops a packet
+unless its count is newer, comparing modulo 2^14: newer means
+`0 < (seq − last) mod 16384 < 8192`.
 
 ---
 
-## Checksum
-
-The checksum is an unsigned 8-bit sum with natural 8-bit wraparound:
+## CRC-16-CCITT
 
 ```c
-uint8_t sum = packet->type + packet->len;
-for (uint8_t i = 0; i < packet->len; i++)
-    sum += packet->payload[i];
+uint16_t crc = 0xFFFF;
+for each byte b:            /* LEN, header, data, tag */
+    crc ^= b << 8;
+    repeat 8 times:
+        crc = (crc & 0x8000) ? (crc << 1) ^ 0x1021 : crc << 1;
 ```
 
-A receiver recalculates this value and discards frames where it does not match the transmitted checksum byte.
+Check value: CRC of ASCII `123456789` is `0x29B1`. The firmware uses a
+256-entry table (`firmware/src/crc16.c`).
 
 ---
 
 ## Message Types
 
-| Code | Name | Direction | Description |
+| Code / APID | Name | Direction | Description |
 |------|------|-----------|-------------|
 | 0x01 | PING | Both | Heartbeat or round-trip test |
 | 0x02 | STATUS | Firmware → Host | Uptime and frame counter snapshot |
@@ -176,7 +207,7 @@ Example:
 send_frame 5 hello
 ```
 
-Sends: `[0x7E] [05] [05] [68 65 6C 6C 6F] [CKSUM] [0x7F]`
+Sends a v2 frame with APID 5 and data `68 65 6C 6C 6F`, wrapped in the CCSDS header, HMAC tag and CRC.
 
 ### `sensor`
 
