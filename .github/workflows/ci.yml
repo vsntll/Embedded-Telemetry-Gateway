@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: debian:bookworm-slim
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends make gcc libc6-dev gcc-arm-none-eabi libnewlib-arm-none-eabi
+      - uses: actions/checkout@v4
+
+      - name: Build firmware
+        run: make -C firmware CC=arm-none-eabi-gcc OBJCOPY=arm-none-eabi-objcopy
+
+      - name: Build host tools
+        working-directory: host
+        run: |
+          gcc -Wall -Wextra -Werror -o tcp_bridge tcp_bridge.c
+          gcc -Wall -Wextra -Werror -o log_parser log_parser.c
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware.elf
+          path: firmware/firmware.elf
+
+  renode-test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware.elf
+          path: firmware
+
+      - name: Run Renode tests
+        run: docker run --rm --user root -v "$PWD:/work" -w /work antmicro/renode:latest renode-test renode/test.robot
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: renode-test-results
+          path: |
+            robot_output.xml
+            log.html
+            logs/
