@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   build:
@@ -50,3 +51,19 @@ jobs:
             robot_output.xml
             log.html
             logs/
+
+  images:
+    needs: renode-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and push Renode and bridge images
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          src="org.opencontainers.image.source=https://github.com/${{ github.repository }}"
+          # The Renode image bakes in the demo HMAC key; build with --build-arg HMAC_KEY=... for a real one.
+          docker build --label "$src" -f renode/Dockerfile -t ghcr.io/vsntll/gateway-renode:latest .
+          docker build --label "$src" -t ghcr.io/vsntll/gateway-bridge:latest host
+          docker push ghcr.io/vsntll/gateway-renode:latest
+          docker push ghcr.io/vsntll/gateway-bridge:latest
