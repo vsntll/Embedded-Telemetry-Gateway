@@ -1,4 +1,7 @@
 # Embedded Telemetry Gateway - (Renode/ARM Cortex-M4)
+
+[![CI](https://github.com/vsntll/Embedded-Telemetry-Gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/vsntll/Embedded-Telemetry-Gateway/actions/workflows/ci.yml)
+
 ## What this is
 
 A simulated embedded gateway device: bare-metal C firmware for an ARM
