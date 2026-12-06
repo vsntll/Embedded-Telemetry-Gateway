@@ -25,8 +25,14 @@ how the pieces fit together.
 
 ```
 Renode (firmware.elf)  --USART1-->  interactive shell (UART analyzer window)
-                        --USART2-->  TCP :12345 --> tcp_bridge --> TCP :12346 --> tcp_client / log_parser
+                        --USART2-->  TCP :12345 --> tcp_bridge --> TCP :12346 --> ground-station-service
+                                                                                      (or tcp_client / log_parser)
 ```
+
+The ground side lives in
+[ground-station-service](https://github.com/vsntll/ground-station-service): a
+Spring Boot service that verifies each frame (CRC, HMAC, sequence count),
+stores the telemetry in Postgres, raises limit alerts and serves it over HTTP.
 
 - **USART1** is the human-facing shell — type commands, get text back. Only
   reachable through the Renode UART analyzer window (see below); there's no
@@ -35,9 +41,28 @@ Renode (firmware.elf)  --USART1-->  interactive shell (UART analyzer window)
   automatically every 5 seconds and on demand. This is the one the host TCP
   tools talk to.
 
-Every step below has been run end-to-end on this machine and works; see
-"What `scripts/smoke-test.sh` does" at the bottom for the automated version
-of the whole thing.
+## Quick start (Docker)
+
+The whole system, device and ground side, starts with one command from the
+ground-station-service repo, which builds the Renode and bridge images straight
+from this repo:
+
+```bash
+git clone https://github.com/vsntll/ground-station-service && cd ground-station-service
+docker compose up
+nc localhost 12346 | xxd                         # raw frames: 7e 0a 02 ... 7f every 5 s
+curl localhost:8080/api/telemetry/latest         # decoded telemetry
+nc localhost 12347                               # firmware shell, e.g. "inject overspeed"
+```
+
+The containers use `renode/headless.resc`, which exposes the USART1 shell on
+TCP 12347 instead of a GUI window. CI publishes prebuilt images as
+`ghcr.io/vsntll/gateway-renode` and `ghcr.io/vsntll/gateway-bridge`; the
+Kubernetes and AWS deployment in ground-station-service pulls those.
+
+The rest of this README covers building and running natively. The Windows
+steps below have been run end-to-end; on Linux, use the commands CI runs
+(see "Continuous integration").
 
 ## Prerequisites
 
