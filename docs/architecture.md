@@ -27,11 +27,27 @@ The Virtual Embedded Gateway is a three-tier system: firmware running inside the
             └────────┬─────────┘
                      │ TCP :12346
                      ▼
-            ┌──────────────────┐
-            │  tcp_client.c /  │
-            │  log_parser.c    │
-            └──────────────────┘
+            ┌──────────────────────────┐
+            │ ground-station-service   │
+            │ (or tcp_client.c /       │
+            │  log_parser.c)           │
+            └──────────────────────────┘
 ```
+
+The consumer on port 12346 is normally
+[ground-station-service](https://github.com/vsntll/ground-station-service),
+which checks CRC, HMAC and sequence counts, stores telemetry in Postgres and
+serves it over HTTP. `tcp_client` and `log_parser` remain for poking at the
+stream by hand.
+
+### Containers
+
+`renode/Dockerfile` builds the firmware with `arm-none-eabi-gcc` and runs it in
+the `antmicro/renode` image using `renode/headless.resc`, which exposes USART1
+on TCP 12347 and USART2 on TCP 12345 with no GUI. `host/Dockerfile` builds the
+bridge. CI publishes both as `ghcr.io/vsntll/gateway-renode` and
+`ghcr.io/vsntll/gateway-bridge`; ground-station-service runs them with Docker
+Compose locally and on k3s in AWS.
 
 ---
 
@@ -97,11 +113,20 @@ Maintains TX/RX/error frame counters.  `telemetry_send_status()` serialises curr
 
 ## Host TCP Bridge (`tcp_bridge.c`)
 
-The bridge runs as a standalone process on the host PC:
+The bridge builds on Linux (POSIX sockets) and Windows (Winsock) and is
+configured through environment variables:
 
-1. Opens a listening socket on port 12346 (for `tcp_client`).
-2. Connects to Renode's USART2 TCP server on port 12345.
+| Variable | Default | Meaning |
+|---|---|---|
+| `RENODE_HOST` | `127.0.0.1` | Where Renode's USART2 server is |
+| `RENODE_PORT` | `12345` | Its port |
+| `BRIDGE_PORT` | `12346` | Port the bridge listens on for the ground client |
+| `INJECT_PORT` | unset | Demo only: bytes sent here are forwarded to the client as if from the device |
+
+1. Opens a listening socket on `BRIDGE_PORT`.
+2. Connects to Renode, retrying every 2 seconds until it is up.
 3. Enters a `select()` loop forwarding bytes in both directions.
+4. Exits when Renode disconnects; the container restart policy reconnects it.
 
 This allows `tcp_client` to send shell commands to the firmware and receive telemetry frames without knowing about Renode internals.
 
