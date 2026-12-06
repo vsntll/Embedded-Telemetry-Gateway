@@ -47,6 +47,9 @@ gcc -o tcp_client.exe tcp_client.c  -lws2_32 -Wall
 gcc -o log_parser.exe log_parser.c  -Wall
 ```
 
+On Linux (as CI does), `tcp_bridge` and `log_parser` build with plain
+`gcc -Wall -Wextra -o tcp_bridge tcp_bridge.c`; `tcp_client` is Windows-only.
+
 ---
 
 ## Running in Renode
@@ -141,7 +144,9 @@ The test suite boots the firmware for each test case, sends commands to USART1, 
 
 **`read_spi` returns 0x00 for all bytes** — This is expected if `platform.repl` does not include a `SPI.Micron_MT25Q` model or if the model returns default zeroes.  Add or configure the flash model in `platform.repl` to get realistic responses.
 
-**Bridge can't connect to Renode** — Confirm Renode has started and `emulation CreateServerSocketTerminal 12345` has run.  The bridge retries every 2 seconds, so just wait until Renode is up.
+**Bridge can't connect to Renode** — Confirm Renode has started and `emulation CreateServerSocketTerminal 12345` has run.  The bridge retries every 2 seconds, so just wait until Renode is up.  On a busy host (e.g. k3s while Rancher is starting) the first connection can take a minute or more.
+
+**Bridge pod in Kubernetes can't resolve Renode** — Kubernetes injects `RENODE_PORT=tcp://…` service-link variables that override the bridge's `RENODE_PORT`.  The manifest sets `enableServiceLinks: false` on the bridge Deployment for this reason.
 
 **GDB says "Connection refused"** — Verify that `machine StartGdbServer 3333` ran in `platform.resc` and that the simulation has started (`start`).  Port 3333 must not be in use by another process.
 
