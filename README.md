@@ -162,11 +162,13 @@ types on the same line).
 
 | Command | What it does | Example output |
 |---|---|---|
-| `help` | Lists all commands | `Available commands: help, status, read_spi, dump_stats, send_frame` |
+| `help` | Lists all commands | `Available commands:` followed by one line per command |
 | `status` | Uptime + frame counters | `Gateway Status: Uptime: 12345 ms, Tx Frames: 3, Rx Frames: 0, Err Frames: 0` |
 | `read_spi` | Issues the JEDEC RDID command (`0x9F`) to the simulated SPI flash and prints the reply | `Manufacturer ID: 0x20, Memory Type: 0xBB, Capacity ID: 0x18` |
 | `dump_stats` | TX/RX/error counters only, no uptime | `System Statistics: Tx Frames: 3, Rx Frames: 0, Errors: 0` |
-| `send_frame <type> <data>` | Builds a framed packet (SOF/LEN/TYPE/PAYLOAD/CHECKSUM/EOF) with the given type byte and ASCII payload, and transmits it over USART2 | `send_frame 5 hello` → `Frame sent successfully.` |
+| `send_frame <type> <data>` | Builds a v2 frame (CCSDS header, payload, HMAC tag, CRC-16) with the given type byte and ASCII payload, and transmits it over USART2 | `send_frame 5 hello` → `Frame sent successfully.` |
+| `sensor` | Current gas-turbine governor readings (shaft rpm, exhaust temp, fuel valve, setpoint error, fault flags) | `Shaft: 3600 rpm` … |
+| `inject <overspeed\|overtemp\|off>` | Forces a sensor fault so the ground side raises an alert; `off` clears it | `Fault injected: overspeed (flags=0x01)` |
 | anything else | Rejected | `Unknown command: '<word>'. Type 'help' for options.` |
 
 Full byte-level detail on `send_frame`'s packet format, the checksum
@@ -233,7 +235,10 @@ side reject replays.
 - **Forged-frame demo:** if the bridge is started with `INJECT_PORT` set, any
   bytes sent to that port are forwarded to the ground client as if they came
   from the device, which stands in for an attacker transmitting on the downlink.
-  Leave it unset outside demos.
+  `python scripts/forge_frame.py [host] [port]` (default `localhost 12348`) sends
+  a well-formed frame signed with the wrong key; the ground service drops it and
+  counts it under `gateway.frames.rejected{reason=hmac}`. Leave `INJECT_PORT`
+  unset outside demos.
 
 ## Running the automated tests
 
