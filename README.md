@@ -247,14 +247,32 @@ pip install -r renode/requirements.txt
 renode-test renode/test.robot
 ```
 
-This boots the firmware fresh for each of 8 test cases, types commands into
+This boots the firmware fresh for each of 9 test cases, types commands into
 USART1 the same way you would by hand, and asserts the expected response —
 i.e. it's an automated version of the "Interacting with the shell" table
-above. All 8 cases pass in under 10 seconds.
+above, plus a check that `inject overspeed` sets the fault flag.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on pushes to `master` and on pull requests
+(docs-only changes are skipped; it can also be started by hand from the
+Actions tab):
+
+1. **build** — in a `debian:bookworm-slim` container, builds the firmware with
+   `make -C firmware CC=arm-none-eabi-gcc OBJCOPY=arm-none-eabi-objcopy` and the
+   host tools with `gcc -Wall -Wextra -Werror`, and uploads `firmware.elf` as an
+   artifact.
+2. **renode-test** — runs `renode-test renode/test.robot` in the
+   `antmicro/renode` image against that ELF.
+3. **images** (master only) — builds and pushes the Renode and bridge images to
+   ghcr.io.
+
+Built binaries are not committed; get `firmware.elf` from the CI artifact or
+build it yourself.
 
 ## What `scripts/smoke-test.sh` does
 
-This script is the fully automated, from-scratch version of everything
+This script (Windows / Git Bash only; CI is the Linux equivalent) is the fully automated, from-scratch version of everything
 above except the interactive shell/GDB parts (those need a human or VS
 Code). Running `./scripts/smoke-test.sh` does, in order:
 
